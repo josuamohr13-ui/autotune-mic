@@ -1,0 +1,133 @@
+AUTOTUNE MIC - Live-Autotune fuer Discord
+==========================================
+
+So funktioniert es:
+  Dein echtes Mikro  ->  Autotune Mic (dieses Programm)  ->  virtuelles Kabel  ->  Discord
+
+1) VIRTUELLES KABEL (einmalig)
+   Das Programm braucht das kostenlose "VB-Audio Virtual Cable" (das virtuelle Mikro):
+   https://vb-audio.com/Cable/  -> herunterladen, ZIP entpacken,
+   "VBCABLE_Setup_x64.exe" per Rechtsklick "Als Administrator ausfuehren" -> Install,
+   danach den PC neu starten.
+
+2) DAS KABEL IN "AUTOTUNE MIC" UMBENENNEN (optional, einmalig)
+   - Windows-Taste, "Sound" tippen, "Soundeinstellungen" oeffnen
+   - "Weitere Soundeinstellungen" -> Reiter "Aufnahme"
+   - Rechtsklick auf "CABLE Output" -> Eigenschaften
+   - Oben den Namen auf "Autotune Mic" aendern -> OK
+   Danach heisst das Mikro in Discord "Autotune Mic (VB-Audio Virtual Cable)".
+
+3) PROGRAMM STARTEN
+   Doppelklick auf  Start-Autotune.bat
+   - "Mikrofon": dein echtes Mikro (dein Headset- oder USB-Mikro)
+   - "Discord-Mikro (Ausgabe)": CABLE Input (VB-Audio Virtual Cable)
+   - "Lautsprecher / Kopfhoerer": wo du dich selbst hoeren willst
+   - Knopf "Test": du hoerst dich sofort selbst mit Autotune (Kopfhoerer benutzen!)
+   - Knopf "Start": Autotune fuer Discord einschalten
+   - Haken "Mithoeren": du hoerst dich auch waehrend Discord selbst
+   Geraete kannst du jederzeit wechseln, auch waehrend es laeuft.
+   Der gruene Pegel zeigt, dass dein Mikro ankommt.
+
+   - Knopf "Virtuelles Mikro pruefen": schickt einen kurzen Testton durchs Kabel und
+     sagt dir, ob Windows ihn am virtuellen Mikro ankommen laesst (gruen = alles gut).
+     Achtung: der Piepton ist kurz in Discord zu hoeren, falls du gerade im Call bist.
+   - Haken "Beim Oeffnen automatisch starten": Autotune laeuft sofort, wenn du das
+     Programm oeffnest - praktisch fuer Spiele.
+
+   WICHTIG: Das virtuelle Mikro liefert nur Ton, solange Autotune Mic laeuft und
+   "Start" gedrueckt ist. Programm zu = Mikro stumm.
+
+4) IN DEN PROGRAMMEN DAS MIKRO WAEHLEN
+   Ueberall heisst es "CABLE Output (VB-Audio Virtual Cable)" (bzw. "Autotune Mic",
+   wenn du es umbenannt hast).
+
+   DISCORD
+     Einstellungen (Zahnrad) -> Sprache & Video -> Eingabegeraet: CABLE Output.
+     Weiter unten AUSschalten: Rauschunterdrueckung (Krisp), Echounterdrueckung,
+     Automatische Verstaerkungsregelung - sonst filtert Discord Hall/Echo/Autotune weg.
+     "Eingabeempfindlichkeit automatisch" kann anbleiben.
+
+   OBS
+     Einstellungen -> Audio -> "Mikrofon/AUX-Audio": CABLE Output
+     oder: Quelle hinzufuegen (+) -> "Audioeingangsaufnahme" -> Geraet: CABLE Output.
+     Falls du in OBS einen "Rauschunterdrueckung"-Filter auf dem Mikro hast: entfernen.
+     Tipp: Dein echtes Mikro in OBS nicht zusaetzlich aktiv lassen, sonst hoert man
+     dich doppelt (einmal mit, einmal ohne Autotune).
+
+   MINECRAFT - SIMPLE VOICE CHAT
+     Im Spiel die Voice-Chat-Taste druecken (Standard: V) -> Einstellungen.
+     Mikrofon: "CABLE Output (VB-Audio Virtual Cable)" waehlen (kann auch
+     "OpenAL Soft on CABLE Output ..." heissen).
+     "Denoiser"/Rauschunterdrueckung dort ausschalten. Lautstaerke mit
+     "Mikrofon-Verstaerkung" anpassen, falls zu leise.
+     Bei Sprachaktivierung: Schwelle so einstellen, dass sie beim Singen anspringt.
+
+   ANDERE SPIELE / PROGRAMME (TeamSpeak, Fortnite, Valorant, CS2, ...)
+     In den Audio-/Voice-Einstellungen des Spiels das Eingabegeraet CABLE Output waehlen.
+     Hat ein Spiel KEINE Mikro-Auswahl, nimmt es das Windows-Standardmikro:
+     Knopf "Windows-Sound-Einstellungen" -> Rechtsklick auf CABLE Output ->
+     "Als Standardgeraet festlegen". (Danach ist Autotune ueberall dein Mikro -
+     zum Zurueckstellen dort wieder dein echtes Mikro als Standard festlegen.)
+
+   ZURUECK ZUR NORMALEN STIMME
+     Im Programm die Vorlage "Aus (normale Stimme)" oder "Bypass" - oder in der
+     App wieder dein echtes Mikro waehlen.
+
+   WENN KEIN TON ANKOMMT
+     1. Knopf "Virtuelles Mikro pruefen" druecken und die Meldung lesen.
+     2. "Discord-Mikro (Ausgabe)" muss CABLE Input sein (nicht deine Lautsprecher!).
+     3. Windows-Einstellungen -> Datenschutz -> Mikrofon: "Desktop-Apps den Zugriff
+        erlauben" muss AN sein.
+     4. Windows-Sound-Einstellungen -> Aufnahme -> CABLE Output: nicht deaktiviert,
+        Pegel 100 %.
+
+REGLER
+  Geschwindigkeit  0 ms = harter Roboter-/T-Pain-Effekt, 50-150 ms = natuerlich
+  Weichheit        hoeher = fluessigere Uebergaenge, weniger Springen zwischen Toenen
+  Staerke          wie stark auf den richtigen Ton gezogen wird
+  Tonhoehe         Stimme hoeher (+) oder tiefer (-) in Halbtoenen
+  Mix              Anteil Autotune vs. Originalstimme
+  Tonart           z.B. "A Moll" - dann landen nur Toene dieser Tonart.
+                   "Chromatisch" passt immer, wenn du die Tonart nicht kennst.
+  Eingang/Ausgang  Lautstaerke
+  Rauschsperre     leise Geraeusche (Luefter, Tastatur) werden stumm (rote Linie)
+  Mix              fuer den glattesten Klang auf 100 % lassen
+  Mithoeren        wie laut du dich selbst hoerst
+
+TONART ERKENNEN
+  Knopf "Tonart erkennen" druecken, dann ca. 15 Sekunden deine Melodie singen oder
+  summen (am besten zum Beat, mit Kopfhoerern). Das Programm stellt die Tonart danach
+  automatisch ein. Mit "Fertig" kannst du frueher aufhoeren (mind. 3 s singen).
+  Tipp: Dur und ihre Paralleltonart (z.B. C Dur / A Moll) haben dieselben Toene -
+  fuer das Autotune ist beides gleich richtig.
+
+STUDIO-EFFEKTE (Song-Sound)
+  Hall             Raumklang wie im fertigen Song
+  Echo             leises Echo hinter der Stimme
+  Doppelung        Stimme voller, als wuerdest du doppelt singen
+  Glanz            klarere, hellere Stimme
+  Kompressor       gleichmaessige Lautstaerke, Stimme klingt nah und dicht
+  Wichtig: In Discord die Rauschunterdrueckung (Krisp) ausschalten, sonst schneidet
+  Discord Hall und Echo weg.
+
+STIMME & CHOR
+  Klangfarbe        dunkler = groessere, tiefere Stimme / heller = juengere, hohe Stimme
+                    (aendert nicht die Tonhoehe - zusammen mit "Tonhoehe" klingt es echt)
+  Harmonie / Chor   zusaetzliche Stimmen, die mit deinem (gestimmten) Ton mitsingen:
+                    Oktave hoch, Quinte, Oktave + Quinte (Engel), Oktave tief, Chor,
+                    Dur- oder Moll-Akkord
+  Harmonie-Lautst.  wie laut die Chorstimmen sind
+
+VORLAGEN (26 Stueck, die Tonart bleibt immer die, die du eingestellt hast)
+  [Gesang]  Studio-Gesang (sauber, Standard), Pop-Star, R&B Smooth, Ballade / Emotional,
+            Indie / Sanft, Engelsgesang, Himmlischer Chor, Harmonie (Dur), Harmonie (Moll)
+  [Rap]     Melodic Rap, Cloud Rap (verhallt), Trap (hart), Afro / Dancehall, T-Pain
+  [Stimme]  Tief & warm, Sehr tief (Bass), Hell & jung, Hohe Stimme, Kinderstimme, Riese
+  [Spass]   Daemon, Roboter, Chipmunk, Alien
+  [Basis]   Leichte Korrektur, Aus (normale Stimme)
+  Eigene: Regler einstellen -> "Speichern ..." -> Name eingeben. Eigene Vorlagen
+  stehen unter [Eigene] und lassen sich mit "Loeschen" entfernen.
+  Alle Einstellungen werden automatisch gemerkt.
+
+Java ist schon im Paket enthalten (Ordner "runtime") - nichts extra installieren.
+Wichtig: Das ZIP erst komplett entpacken, dann Start-Autotune.bat starten.
