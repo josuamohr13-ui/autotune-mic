@@ -18,8 +18,10 @@ Alles Weitere steht in `ANLEITUNG.txt`.
 
 ## Funktionen
 
-- Normal- und Ultra-Modus, 26 Vorlagen (Gesang, Rap, tiefe/hohe Stimme, Engelsgesang, Chor, Spass-Stimmen)
-- Tonart einstellen oder automatisch erkennen lassen
+- Normal- und Ultra-Modus, 31 Vorlagen (Song-Sound, Pop-Cover, Gesang, Rap, tiefe/hohe Stimme, Engelsgesang, Chor, Spass-Stimmen)
+- Auto-Tonart: erkennt die Tonart beim Singen selbst
+- Probe-Aufnahme: aufnehmen, mit/ohne Autotune anhoeren, als WAV speichern
+- Chorstimmen passend zur Tonart
 - Studio-Effekte (Hall, Echo, Doppelung, Glanz, Kompressor), Klangfarbe, Harmonie/Chor
 - Test-Knopf und Mithoeren ueber Kopfhoerer
 

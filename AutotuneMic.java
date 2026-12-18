@@ -66,6 +66,18 @@ public class AutotuneMic {
         // Tonart-Erkennung: gesungene Zeit pro Tonklasse (C, C#, ... H)
         final float[] pcHist = new float[12];
         volatile boolean collecting = false;
+        // Auto-Tonart: Tonart wird live aus dem Gesang bestimmt (wie ein Produzent, der die Tonart des Songs einstellt)
+        volatile boolean autoKey = false;
+        volatile int akKey = -1, akScale = 0, akConf = 0;
+
+        Settings copy() {
+            Settings c = new Settings();
+            c.key = key; c.scale = scale; c.retuneMs = retuneMs; c.strength = strength; c.offset = offset; c.mix = mix; c.soft = soft;
+            c.inGain = inGain; c.outGain = outGain; c.monGain = monGain; c.gateDb = gateDb; c.bypass = bypass; c.mode = mode;
+            c.rev = rev; c.echo = echo; c.dbl = dbl; c.air = air; c.comp = comp; c.formant = formant; c.harmLvl = harmLvl; c.harm = harm;
+            c.autoKey = autoKey; c.akKey = akKey; c.akScale = akScale; c.akConf = akConf;
+            return c;
+        }
     }
 
     /**
@@ -112,6 +124,7 @@ public class AutotuneMic {
         int key, scale, retune, strength, offset, mix, soft;   // key/scale = -1: deine Auswahl behalten
         int rev, echo, dbl, air, comp;                         // Effekte 0..100
         int formant = 100, harm = 0, harmLvl = 0;              // Klangfarbe in %, Harmonie-Art, Harmonie-Lautstaerke
+        int mode = -1;                                         // -1 = Modus behalten, 0 = Normal, 1 = Ultra
 
         Preset(String name, int key, int scale, int retune, int strength, int offset, int mix, int soft, boolean builtin) {
             this.name = name; this.key = key; this.scale = scale; this.retune = retune;
@@ -141,19 +154,21 @@ public class AutotuneMic {
 
         Preset mix(int mix) { this.mix = mix; return this; }
 
+        Preset mode(int mode) { this.mode = mode; return this; }
+
         String encode() {
             return key + "," + scale + "," + retune + "," + strength + "," + offset + "," + mix + "," + soft
                     + "," + rev + "," + echo + "," + dbl + "," + air + "," + comp
-                    + "," + formant + "," + harm + "," + harmLvl;
+                    + "," + formant + "," + harm + "," + harmLvl + "," + mode;
         }
 
         static Preset decode(String name, String s) {
             String[] p = s.split(",");
-            int[] def = {0, 0, 0, 100, 0, 100, 50, 0, 0, 0, 0, 0, 100, 0, 0};
+            int[] def = {0, 0, 0, 100, 0, 100, 50, 0, 0, 0, 0, 0, 100, 0, 0, -1};
             int[] v = new int[def.length];
             for (int i = 0; i < v.length; i++) v[i] = i < p.length ? Integer.parseInt(p[i].trim()) : def[i];
             return new Preset(name, v[0], v[1], v[2], v[3], v[4], v[5], v[6], false)
-                    .fx(v[7], v[8], v[9], v[10], v[11]).voice(v[12], v[13], v[14]);
+                    .fx(v[7], v[8], v[9], v[10], v[11]).voice(v[12], v[13], v[14]).mode(v[15]);
         }
 
         @Override public String toString() { return "[" + cat + "]  " + name; }
@@ -162,8 +177,14 @@ public class AutotuneMic {
     static List<Preset> builtinPresets() {
         List<Preset> l = new ArrayList<>();
         //                     Kategorie  Name                          Geschw Staerke Weich Tonh.        Hall Echo Dopp Glanz Komp       Klangf. Harmonie Lautst.
+        // --- Song: der fertige "Autotune macht schlechten Gesang perfekt"-Sound (schnell einrasten + Produktion)
+        l.add(Preset.of("Song",   "Song-Sound (wie im Video)",      5, 100, 35,  0).fx(30, 16, 26, 55, 60).mode(1));
+        l.add(Preset.of("Song",   "Pop-Cover (glasklar)",           8, 100, 40,  0).fx(26, 12, 20, 60, 60).mode(1));
+        l.add(Preset.of("Song",   "Pop-Cover mit Chor",             8, 100, 40,  0).fx(36, 16, 30, 55, 60).voice(100, 6, 22).mode(1));
+        l.add(Preset.of("Song",   "Emotional (viel Hall)",         12, 100, 45,  0).fx(55, 26, 24, 50, 55).mode(1));
+        l.add(Preset.of("Song",   "Autotune hart (Effekt)",         0, 100, 10,  0).fx(24, 18, 20, 55, 65).mode(0));
         // --- Gesang: schoen, sauber, wie im Studio
-        l.add(Preset.of("Gesang", "Studio-Gesang (sauber)",        40,  95, 65,  0).fx(20,  6, 12, 40, 45));
+        l.add(Preset.of("Gesang", "Studio-Gesang (sauber)",       40,  95, 65,  0).fx(20,  6, 12, 40, 45));
         l.add(Preset.of("Gesang", "Pop-Star",                      20, 100, 50,  0).fx(24, 10, 22, 55, 55));
         l.add(Preset.of("Gesang", "R&B Smooth",                    60,  90, 80,  0).fx(30, 14, 18, 35, 50).voice(97, 0, 0));
         l.add(Preset.of("Gesang", "Ballade / Emotional",           35,  95, 65,  0).fx(48, 26, 18, 45, 50));
@@ -240,7 +261,16 @@ public class AutotuneMic {
         final float[] markPf = new float[MN];       // exakte Periode (fuer den Abstand -> genaue Tonhoehe)
         final float[] markRatio = new float[MN];    // gewuenschtes Tonhoehen-Verhaeltnis
         final boolean[] markVoiced = new boolean[MN];
+        final float[][] markHarm = new float[2][MN];  // Harmonie-Intervall (Halbtoene) pro Marke, passend zur Tonart
+        float[] curHarm = {0f, 0f};
         long markCount = 0;
+
+        // Stimmhaft-Halten: kurze Aussetzer der Tonerkennung mitten im Ton ueberbruecken
+        int voiceHoldLeft = 0;
+        // Auto-Tonart
+        final float[] akHist = new float[12];
+        float akTimer = 0;
+        int effKey = 0, effScale = 0;
         long N;                                     // Anzahl Eingangs-Samples
         final int pMax, pUnv, latency, markMargin;
         int curPeriod;
@@ -284,11 +314,13 @@ public class AutotuneMic {
             markPf[k] = curVoiced && p == curPeriod ? curPeriodF : p;
             markRatio[k] = r;
             markVoiced[k] = voiced;
+            markHarm[0][k] = curHarm[0];
+            markHarm[1][k] = curHarm[1];
             markCount++;
         }
 
-        /** Grains einer Stimme bis outEnd aufaddieren. */
-        void synth(Voice v, long outEnd, double ratioMul, double formant, boolean onlyVoiced) {
+        /** Grains einer Stimme bis outEnd aufaddieren. harmIdx = -1: Hauptstimme, sonst Harmoniestimme 0/1. */
+        void synth(Voice v, long outEnd, int harmIdx, double formant, boolean onlyVoiced) {
             while (true) {
                 long t = Math.round(v.ts);
                 while (v.markCur + 1 < markCount
@@ -300,6 +332,7 @@ public class AutotuneMic {
                 int p = markP[k];
                 if (t - p > outEnd - 1) break;
                 boolean vo = markVoiced[k];
+                double ratioMul = harmIdx < 0 ? 1.0 : Math.pow(2, markHarm[harmIdx][k] / 12.0);
                 double r = markRatio[k] * (vo ? ratioMul : 1.0);
                 r = Math.max(0.4, Math.min(2.6, r));
                 if (!onlyVoiced || vo) {
@@ -330,7 +363,10 @@ public class AutotuneMic {
         }
 
         /** YIN-Grundfrequenz-Schaetzung; gibt 0 zurueck wenn keine klare Tonhoehe. */
-        float yin(float[] x, int sr2) {
+        float yin(float[] x, int sr2) { return yin(x, sr2, false); }
+
+        /** relaxed: mitten in einem Ton auch etwas unsauberere (rauschige/hauchige) Schwingungen akzeptieren. */
+        float yin(float[] x, int sr2, boolean relaxed) {
             int maxTau = Math.min(sr2 / 65, HN - YW - 2);
             int minTau = Math.max(2, sr2 / 1100);
             int start = HN - YW - maxTau - 1;
@@ -355,6 +391,12 @@ public class AutotuneMic {
                     break;
                 }
             }
+            if (tau < 0 && relaxed) {
+                // kein klarer Treffer: tiefstes Minimum nehmen, wenn es noch deutlich periodisch ist
+                int bt = -1;
+                for (int t = minTau; t <= maxTau; t++) if (bt < 0 || d[t] < d[bt]) bt = t;
+                if (bt > 0 && d[bt] < 0.35f) tau = bt;
+            }
             if (tau < 0) return 0;
             float betterTau = tau;
             if (tau > 1 && tau < maxTau) {
@@ -366,10 +408,65 @@ public class AutotuneMic {
         }
 
         boolean inScale(int n) {
-            int[] sc = SCALES[Math.max(0, Math.min(SCALES.length - 1, s.scale))];
-            int rel = (((n - s.key) % 12) + 12) % 12;
+            int[] sc = SCALES[Math.max(0, Math.min(SCALES.length - 1, effScale))];
+            int rel = (((n - effKey) % 12) + 12) % 12;
             for (int v : sc) if (v == rel) return true;
             return false;
+        }
+
+        /** Aktive Tonart: eingestellt, oder bei Auto-Tonart die erkannte (bis dahin chromatisch). */
+        void updateEffectiveKey() {
+            if (s.autoKey) {
+                if (s.akKey >= 0) { effKey = s.akKey; effScale = s.akScale; }
+                else { effKey = 0; effScale = 0; }
+            } else {
+                effKey = s.key; effScale = s.scale;
+            }
+        }
+
+        /**
+         * Harmonie-Intervall passend zur Tonart: Terz/Quinte werden in der Tonleiter gezaehlt
+         * (z.B. in C-Dur ueber E die Terz G, nicht G#) - so klingt der Chor wie im Studio, nicht schief.
+         */
+        int harmSemis(int target, int iv) {
+            if (effScale == 0 || effScale == 7 || Math.abs(iv) == 12) return iv;
+            int steps = iv == 7 ? 4 : (iv == 3 || iv == 4) ? 2 : 0;
+            if (steps == 0 || !inScale(target)) return iv;
+            int n = target, c = 0;
+            while (c < steps) {
+                n++;
+                if (n - target > 12) return iv;
+                if (inScale(n)) c++;
+            }
+            return n - target;
+        }
+
+        /** Auto-Tonart: gehaltene Toene sammeln (alte vergessen langsam) und regelmaessig neu bestimmen. */
+        void autoKeyStep(float blockSec, boolean holding) {
+            float decay = (float) Math.exp(-blockSec / 45.0);
+            for (int i = 0; i < 12; i++) akHist[i] *= decay;
+            if (holding) {
+                int nr = Math.round(trackMidi);
+                if (Math.abs(trackMidi - nr) < 0.45f) akHist[((nr % 12) + 12) % 12] += blockSec;
+            }
+            akTimer += blockSec;
+            if (akTimer < 0.5f) return;
+            akTimer = 0;
+            float total = 0;
+            for (float v : akHist) total += v;
+            if (total < 3.5f) return;
+            int[] k = detectKey(akHist);
+            if (s.akKey < 0) {
+                if (k[2] >= 30) { s.akKey = k[0]; s.akScale = k[1]; s.akConf = k[2]; }
+                return;
+            }
+            if (sameNotes(k[0], k[1], s.akKey, s.akScale)) { s.akConf = k[2]; return; }
+            if (k[2] >= 55) { s.akKey = k[0]; s.akScale = k[1]; s.akConf = k[2]; }
+        }
+
+        static boolean sameNotes(int k1, int s1, int k2, int s2) {
+            int a = s1 == 1 ? k1 : (k1 + 3) % 12, b = s2 == 1 ? k2 : (k2 + 3) % 12; // auf Dur-Grundton abbilden
+            return a == b;
         }
 
         int nearestInScale(float midi) {
@@ -398,12 +495,18 @@ public class AutotuneMic {
             System.arraycopy(hist, m, hist, 0, HN - m);
             for (int k = 0; k < m; k++) hist[HN - m + k] = 0.5f * (x[2 * k] + x[2 * k + 1]);
 
+            updateEffectiveKey();
             float db = (float) (20 * Math.log10(rms + 1e-9));
             boolean gateOpen = db > s.gateDb;
-            float f = gateOpen ? yin(hist, sr / 2) : 0;
-
             float blockSec = (float) n / sr;
             int holdBlocks = Math.max(1, Math.round(0.15f / blockSec));
+            int voiceHoldBlocks = Math.max(1, Math.round(0.06f / blockSec));
+            // Nulldurchgaenge: hoch bei Zischlauten (s, sch, f), niedrig bei gesungenen Toenen
+            int zc = 0;
+            for (int i = 1; i < n; i++) if ((x[i] >= 0) != (x[i - 1] >= 0)) zc++;
+            float zcr = (float) zc / n;
+            boolean midNote = trackMidi >= 0 && unvoiced <= voiceHoldBlocks;
+            float f = gateOpen ? yin(hist, sr / 2, midNote && zcr < 0.12f) : 0;
             float desired, tauMs;
             boolean voiced = false;
 
@@ -455,6 +558,8 @@ public class AutotuneMic {
                 targetMidi = cand;
                 lastDesired = desired;
                 unvoiced = 0;
+                int[] hiv = HARM[Math.max(0, Math.min(HARM.length - 1, s.harm))];
+                for (int h = 0; h < 2; h++) curHarm[h] = h < hiv.length ? harmSemis(cand, hiv[h]) : 0;
 
                 // Periode fuer die Marken: aus der geglaetteten Tonhoehe (robust gegen Oktavfehler)
                 float tf = (float) (440 * Math.pow(2, (trackMidi - 69) / 12.0));
@@ -462,9 +567,12 @@ public class AutotuneMic {
                 if (p >= sr / 1100 && p <= pMax) { curPeriod = p; curPeriodF = sr / tf; voiced = true; }
             } else {
                 unvoiced++;
+                // kurzer Aussetzer mitten im Ton (Hauch, Rauschen): als Ton weiterbehandeln,
+                // sonst wuerde kurz die unkorrigierte Stimme "durchrutschen" (klingt kaputt)
+                if (curVoiced && gateOpen && zcr < 0.12f && unvoiced <= voiceHoldBlocks) voiced = true;
                 if (unvoiced <= holdBlocks) {
                     desired = lastDesired;
-                    tauMs = 30f;
+                    tauMs = voiced ? 7f : 30f;
                 } else {
                     desired = 0;
                     tauMs = 150f;
@@ -477,6 +585,7 @@ public class AutotuneMic {
                 }
             }
 
+            if (s.autoKey) autoKeyStep(blockSec, unvoiced == 0 && velS < 6f);
             float a = (float) (1 - Math.exp(-blockSec / (tauMs / 1000f)));
             smoothShift += (desired - smoothShift) * a;
             curVoiced = voiced;
@@ -525,11 +634,11 @@ public class AutotuneMic {
             // 3) Grains aufaddieren: Hauptstimme + evtl. Harmoniestimmen
             long outEnd = N - latency;   // Ausgang [outEnd-n, outEnd) wird diesmal fertig
             double formant = s.bypass ? 1.0 : Math.max(0.7, Math.min(1.4, s.formant));
-            synth(main, outEnd, 1.0, formant, false);
+            synth(main, outEnd, -1, formant, false);
             int[] iv = HARM[Math.max(0, Math.min(HARM.length - 1, s.harm))];
             float hl = s.bypass ? 0f : s.harmLvl;
             for (int h = 0; h < 2; h++) {
-                if (h < iv.length && hl > 0.001f) synth(harm[h], outEnd, Math.pow(2, iv[h] / 12.0), formant, true);
+                if (h < iv.length && hl > 0.001f) synth(harm[h], outEnd, h, formant, true);
                 else harm[h].ts = Math.max(harm[h].ts, main.ts); // mitlaufen lassen, damit sie sofort einsetzen kann
             }
 
@@ -618,7 +727,11 @@ public class AutotuneMic {
         final int sr;
         final Settings s;
         final Biquad hp = new Biquad(), pres = new Biquad(), shelf = new Biquad(), dblLp = new Biquad();
+        final Biquad mud = new Biquad(), deHp = new Biquad();
         float lastAir = -1;
+        // De-Esser (scharfe S- und Sch-Laute zaehmen)
+        float deEnvHi = 0, deEnvAll = 0, deG = 1;
+        final float deA, deR;
 
         // Kompressor
         float env = 0, grSmooth = 1;
@@ -652,6 +765,10 @@ public class AutotuneMic {
             this.sr = sr;
             this.s = s;
             hp.highpass(sr, 90, 0.707);
+            mud.peak(sr, 320, 1.0, -2.5);     // weniger "dumpf/boxy" - Standard bei Gesangsmischungen
+            deHp.highpass(sr, 5500, 0.707);
+            deA = 1f - (float) Math.exp(-1.0 / (0.0015 * sr));
+            deR = 1f - (float) Math.exp(-1.0 / (0.060 * sr));
             pres.peak(sr, 3000, 1.0, 0);
             shelf.highshelf(sr, 7000, 0);
             cA = 1f - (float) Math.exp(-1.0 / (0.005 * sr));
@@ -663,17 +780,17 @@ public class AutotuneMic {
             echoHp.highpass(sr, 250, 0.707);
             dblLp.lowpass(sr, 6000, 0.707);
             double k = sr / 44100.0;
-            int[] ct = {1116, 1188, 1277, 1356, 1422, 1491};
+            int[] ct = {1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617};
             comb = new float[ct.length][];
             for (int i = 0; i < ct.length; i++) comb[i] = new float[(int) (ct[i] * k * 1.15)];
             combIdx = new int[ct.length];
             combLp = new float[ct.length];
-            int[] at = {556, 441, 341};
+            int[] at = {556, 441, 341, 225};
             ap = new float[at.length][];
             for (int i = 0; i < at.length; i++) ap[i] = new float[(int) (at[i] * k)];
             apIdx = new int[at.length];
             revHp.highpass(sr, 300, 0.707);
-            pre = new float[Math.round(sr * 0.025f)];
+            pre = new float[Math.round(sr * 0.032f)];
         }
 
         float process(float x) {
@@ -684,8 +801,8 @@ public class AutotuneMic {
                 lastAir = air;
             }
 
-            // Tiefen-Filter gegen Brummen/Poltern
-            float y = hp.process(x);
+            // Tiefen-Filter gegen Brummen/Poltern, etwas weniger Mitten-Matsch
+            float y = mud.process(hp.process(x));
 
             // Kompressor: gleichmaessige, "nahe" Stimme
             if (comp > 0.001f) {
@@ -704,6 +821,18 @@ public class AutotuneMic {
 
             // Glanz: Praesenz + Hoehen
             if (air > 0.001f) y = shelf.process(pres.process(y));
+
+            // De-Esser: nur wenn die Hoehen (S-Laute) im Verhaeltnis zu laut werden, diese leiser machen
+            {
+                float hi = deHp.process(y);
+                float ah = Math.abs(hi), aa = Math.abs(y);
+                deEnvHi += (ah - deEnvHi) * (ah > deEnvHi ? deA : deR);
+                deEnvAll += (aa - deEnvAll) * (aa > deEnvAll ? deA : deR);
+                float ratio = deEnvHi / (deEnvAll + 1e-6f);
+                float gt = ratio > 0.3f ? Math.max(0.3f, 0.3f / ratio) : 1f;
+                deG += (gt - deG) * (gt < deG ? 0.02f : 0.002f);
+                y += hi * (deG - 1f);
+            }
 
             // Doppelung
             dbuf[dw] = y;
@@ -725,16 +854,17 @@ public class AutotuneMic {
 
             // Hall
             if (rev > 0.001f) {
-                float in = revHp.process(pre[preIdx]) * 0.12f;
+                float in = revHp.process(pre[preIdx]) * 0.09f;
                 pre[preIdx] = y;
                 preIdx = (preIdx + 1) % pre.length;
                 float sum = 0;
+                float fb = 0.80f + 0.06f * rev;   // mehr Hall = laengerer Nachklang
                 for (int i = 0; i < comb.length; i++) {
                     float[] b = comb[i];
                     int idx = combIdx[i];
                     float o = b[idx];
-                    combLp[i] = o * 0.72f + combLp[i] * 0.28f;
-                    b[idx] = in + combLp[i] * 0.83f;
+                    combLp[i] = o * 0.62f + combLp[i] * 0.38f;   // weicher, weniger metallisch
+                    b[idx] = in + combLp[i] * fb;
                     combIdx[i] = (idx + 1) % b.length;
                     sum += o;
                 }
@@ -775,9 +905,70 @@ public class AutotuneMic {
         TargetDataLine in;
         volatile SourceDataLine out, mon;
         Mixer.Info monInfo;
-        int sr;
+        volatile int sr = 48000;
+        // Probe-Aufnahme: rohes Mikro-Signal mitschreiben
+        volatile float[] rec;
+        volatile int recLen;
+        volatile boolean recOn;
 
         Audio(Settings s) { this.s = s; }
+
+        /**
+         * Eine Aufnahme komplett mit Autotune berechnen (wie im Studio: erst aufnehmen, dann anhoeren).
+         * Bei Auto-Tonart wird die Tonart vorher aus der ganzen Aufnahme bestimmt - dann stimmt sie ab der ersten Sekunde.
+         */
+        static float[] render(int sr, Settings live, float[] raw) {
+            Settings t = live.copy();
+            t.collecting = false;
+            if (t.autoKey) {
+                Settings probe = t.copy();
+                probe.autoKey = false; probe.key = 0; probe.scale = 0;
+                probe.rev = probe.echo = probe.dbl = probe.air = probe.comp = 0; probe.harmLvl = 0;
+                Arrays.fill(probe.pcHist, 0f);
+                probe.collecting = true;
+                Engine pe = new Engine(sr, probe);
+                float[] blk = new float[BLOCK];
+                for (int i = 0; i + BLOCK <= raw.length; i += BLOCK) {
+                    System.arraycopy(raw, i, blk, 0, BLOCK);
+                    pe.process(blk, BLOCK);
+                }
+                float total = 0;
+                for (float v : probe.pcHist) total += v;
+                if (total > 1.5f) {
+                    int[] k = detectKey(probe.pcHist);
+                    t.autoKey = false; t.key = k[0]; t.scale = k[1];
+                    t.akKey = k[0]; t.akScale = k[1]; t.akConf = k[2];
+                }
+            }
+            Engine e = new Engine(sr, t);
+            int pad = e.latency + sr; // Nachhall ausklingen lassen
+            int total = ((raw.length + pad) / BLOCK + 1) * BLOCK;
+            float[] y = new float[total];
+            float[] blk = new float[BLOCK];
+            for (int i = 0; i < total; i += BLOCK) {
+                for (int j = 0; j < BLOCK; j++) blk[j] = i + j < raw.length ? raw[i + j] : 0f;
+                e.process(blk, BLOCK);
+                System.arraycopy(blk, 0, y, i, BLOCK);
+            }
+            float[] out = Arrays.copyOfRange(y, e.latency, Math.min(total, e.latency + raw.length + sr / 2));
+            renderedKey = t.autoKey ? -1 : (live.autoKey ? t.key : -1);
+            renderedScale = t.scale;
+            return out;
+        }
+        static volatile int renderedKey = -1, renderedScale = 0;
+
+        /** Auf gleiche Lautheit bringen, damit "Original" und "Mit Autotune" fair verglichen werden. */
+        static float[] normalize(float[] x) {
+            double sum = 0;
+            float peak = 1e-6f;
+            int cnt = 0;
+            for (float v : x) { float a = Math.abs(v); peak = Math.max(peak, a); if (a > 0.003f) { sum += v * v; cnt++; } }
+            double rms = cnt > 0 ? Math.sqrt(sum / cnt) : 1e-6;
+            float g = (float) Math.min(0.14 / Math.max(rms, 1e-6), 0.95 / peak);
+            float[] y = new float[x.length];
+            for (int i = 0; i < x.length; i++) y[i] = x[i] * g;
+            return y;
+        }
 
         static boolean isPlayback(Mixer.Info mi) {
             return AudioSystem.getMixer(mi).isLineSupported(new Line.Info(SourceDataLine.class));
@@ -893,6 +1084,11 @@ public class AutotuneMic {
                             x[i] = 0.5f * (l + rr);
                         }
                     }
+                    float[] rb = rec;
+                    if (recOn && rb != null) {
+                        int pos = recLen, c = Math.min(BLOCK, rb.length - pos);
+                        if (c > 0) { System.arraycopy(x, 0, rb, pos, c); recLen = pos + c; }
+                    }
                     engine.process(x, BLOCK);
 
                     SourceDataLine m = mon;
@@ -984,7 +1180,16 @@ public class AutotuneMic {
     JToggleButton normalBtn, ultraBtn;
     JLabel modeInfo;
     JButton keyBtn, checkBtn;
-    JCheckBox autoCheck;
+    JCheckBox autoCheck, autoKeyCheck;
+    // Probe-Aufnahme
+    JButton recBtn, playBtn, origBtn, wavBtn;
+    JLabel recInfo;
+    float[] recorded;
+    int recSr = 48000;
+    boolean recording = false;
+    volatile boolean playing = false;
+    javax.swing.Timer recTimer;
+    static final int REC_MAX_SEC = 30;
     javax.swing.Timer keyTimer;
     boolean keyListening = false; // "Tonart erkennen" laeuft
     JLabel status;
@@ -1193,8 +1398,8 @@ public class AutotuneMic {
 
     void build() {
         loadProps();
-        if (!"5".equals(props.getProperty("cfgVersion"))) {
-            // Update: einmalig auf den natuerlichen Saenger-Klang umstellen
+        if (!"6".equals(props.getProperty("cfgVersion"))) {
+            // Update: einmalig auf den neuen Song-Sound umstellen (Ultra + Auto-Tonart)
             Preset p = builtinPresets().get(0);
             if (p.key >= 0) props.setProperty("key", "" + p.key);
             if (p.scale >= 0) props.setProperty("scale", "" + p.scale);
@@ -1212,7 +1417,9 @@ public class AutotuneMic {
             props.setProperty("air", "" + p.air);
             props.setProperty("comp", "" + p.comp);
             props.setProperty("preset", p.name);
-            props.setProperty("cfgVersion", "5");
+            if (p.mode >= 0) props.setProperty("mode", "" + p.mode);
+            props.setProperty("autoKey", "true");
+            props.setProperty("cfgVersion", "6");
         }
         scanDevices();
         frame = new JFrame("Autotune Mic");
@@ -1344,6 +1551,42 @@ public class AutotuneMic {
         root.add(pitchView);
         root.add(Box.createVerticalStrut(8));
 
+        // --- Probe-Aufnahme: aufnehmen, dann anhoeren (so wie in den Autotune-Videos)
+        JPanel rp = section("Probe-Aufnahme - so klingst du wirklich");
+        c = gbc();
+        recBtn = new JButton();
+        playBtn = new JButton();
+        origBtn = new JButton();
+        wavBtn = new JButton("Als WAV speichern");
+        for (JButton b : List.of(recBtn, playBtn, origBtn)) b.setFont(new Font("Segoe UI Symbol", Font.BOLD, 13));
+        recBtn.setToolTipText("Bis zu " + REC_MAX_SEC + " Sekunden singen, dann nochmal druecken");
+        playBtn.setToolTipText("Deine Aufnahme mit den aktuellen Einstellungen anhoeren - Vorlage wechseln und nochmal druecken zum Vergleichen");
+        origBtn.setToolTipText("Deine Aufnahme ohne Autotune anhoeren (gleich laut, zum fairen Vergleich)");
+        wavBtn.setToolTipText("Aufnahme mit Autotune als WAV-Datei speichern (z.B. zum Verschicken)");
+        recBtn.addActionListener(e -> toggleRecording());
+        playBtn.addActionListener(e -> playRecording(true));
+        origBtn.addActionListener(e -> playRecording(false));
+        wavBtn.addActionListener(e -> saveWav());
+        JPanel rb = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        rb.setOpaque(false);
+        rb.add(recBtn);
+        rb.add(playBtn);
+        rb.add(origBtn);
+        rb.add(wavBtn);
+        c.gridx = 0; c.weightx = 1; rp.add(rb, c); c.gridy++;
+        recInfo = new JLabel();
+        recInfo.setForeground(new Color(180, 180, 200));
+        c.gridx = 0; rp.add(recInfo, c); c.gridy++;
+        JLabel recHint = new JLabel("<html><div style='width:540px'>Tipp: Live-Mithoeren hat immer etwas Verzoegerung - dadurch klingt die "
+                + "eigene Stimme komisch. Zum Beurteilen: <b>Aufnehmen</b> (Test aus), dann <b>Mit Autotune</b> anhoeren. "
+                + "Du kannst danach Vorlagen wechseln und dieselbe Aufnahme nochmal anhoeren.</div></html>");
+        recHint.setForeground(new Color(150, 150, 170));
+        c.gridx = 0; rp.add(recHint, c); c.gridy++;
+        root.add(rp);
+        root.add(Box.createVerticalStrut(8));
+        recTimer = new javax.swing.Timer(200, e -> updateRecUi());
+        recTimer.start();
+
         // --- Preset & Tonart
         JPanel pp = section("Preset & Tonart");
         c = gbc();
@@ -1382,6 +1625,17 @@ public class AutotuneMic {
         keyBtn.setToolTipText("Sing oder summ ca. 15 Sekunden deine Melodie - das Programm stellt die Tonart automatisch ein");
         keyBtn.addActionListener(e -> toggleKeyDetect());
         ks.add(keyBtn);
+        autoKeyCheck = new JCheckBox("Auto-Tonart");
+        autoKeyCheck.setOpaque(false);
+        autoKeyCheck.setToolTipText("Das Programm hoert beim Singen zu und stellt die Tonart selbst ein (wie ein Produzent). "
+                + "Die ersten paar Sekunden wird chromatisch korrigiert.");
+        autoKeyCheck.addActionListener(e -> {
+            settings.autoKey = autoKeyCheck.isSelected();
+            settings.akKey = -1;
+            updateKeyUi();
+            saveProps();
+        });
+        ks.add(autoKeyCheck);
         c.gridx = 0; pp.add(new JLabel("Tonart:"), c);
         c.gridx = 1; c.gridwidth = 2; pp.add(ks, c); c.gridwidth = 1; c.gridy++;
         root.add(pp);
@@ -1475,12 +1729,14 @@ public class AutotuneMic {
         formS.set(intProp("formant", 100));
         harmBox.setSelectedIndex(Math.max(0, Math.min(HARM_NAMES.length - 1, intProp("harm", 0))));
         harmLvlS.set(intProp("harmLvl", 0));
+        autoKeyCheck.setSelected(Boolean.parseBoolean(props.getProperty("autoKey", "true")));
         String pname = props.getProperty("preset");
         for (int i = 0; i < presetBox.getItemCount(); i++)
             if (presetBox.getItemAt(i).name.equals(pname)) presetBox.setSelectedIndex(i);
         loading = false;
         pushAll();
         updateButtons();
+        updateRecUi();
 
         if (outBox.getSelectedIndex() <= 0) {
             status.setText("<html><font color='#facc15'>Kein virtuelles Kabel gefunden!</font> Installiere VB-Audio Virtual Cable "
@@ -1519,7 +1775,7 @@ public class AutotuneMic {
 
     /** Audio passend zu live/testing starten oder stoppen. */
     void sync() {
-        boolean want = live || testing || keyListening;
+        boolean want = live || testing || keyListening || recording;
         if (want && !audio.running) {
             Mixer.Info in = inInfo();
             Mixer.Info out = outInfo();
@@ -1675,8 +1931,162 @@ public class AutotuneMic {
         return s;
     }
 
+    // ---------------- Auto-Tonart-Anzeige ----------------
+    void updateKeyUi() {
+        if (autoKeyCheck == null) return;
+        boolean auto = autoKeyCheck.isSelected();
+        keyBox.setEnabled(!auto);
+        scaleBox.setEnabled(!auto);
+        String txt = "Auto-Tonart";
+        if (auto) txt += settings.akKey >= 0 ? ": " + keyName(settings.akKey, settings.akScale) : " (hoert zu ...)";
+        if (!txt.equals(autoKeyCheck.getText())) autoKeyCheck.setText(txt);
+    }
+
+    // ---------------- Probe-Aufnahme ----------------
+    void toggleRecording() {
+        if (recording) { stopRecording(); return; }
+        playing = false;
+        audio.rec = new float[48000 * REC_MAX_SEC];
+        audio.recLen = 0;
+        recording = true;
+        sync();
+        if (!audio.running) { recording = false; audio.recOn = false; return; }
+        recSr = audio.sr;
+        audio.recOn = true;
+        status.setText("Aufnahme laeuft - sing jetzt! Zum Beenden nochmal druecken.");
+        updateRecUi();
+    }
+
+    void stopRecording() {
+        audio.recOn = false;
+        recording = false;
+        float[] r = audio.rec;
+        int n = audio.recLen;
+        audio.rec = null;
+        sync();
+        if (r != null && n > recSr / 2) {
+            recorded = Arrays.copyOf(r, n);
+            status.setText(String.format("Aufnahme fertig (%.1f s). Druecke \"Mit Autotune\" zum Anhoeren.", n / (float) recSr));
+        } else {
+            status.setText("Aufnahme war zu kurz - mindestens eine halbe Sekunde singen.");
+        }
+        updateRecUi();
+    }
+
+    void updateRecUi() {
+        if (recBtn == null) return;
+        updateKeyUi();
+        if (recording && audio.recLen >= (audio.rec != null ? audio.rec.length : 0) - BLOCK) stopRecording();
+        recBtn.setText(recording ? "■  Aufnahme stoppen" : "●  Aufnehmen");
+        recBtn.setForeground(recording ? new Color(248, 113, 113) : FG);
+        boolean has = recorded != null && !recording;
+        playBtn.setEnabled(has);
+        origBtn.setEnabled(has);
+        wavBtn.setEnabled(has);
+        playBtn.setText(playing && playingWet ? "■  Stopp" : "▶  Mit Autotune");
+        origBtn.setText(playing && !playingWet ? "■  Stopp" : "▶  Original");
+        String info;
+        if (recording) info = String.format("● Aufnahme: %.1f s von %d s", audio.recLen / (float) recSr, REC_MAX_SEC);
+        else if (recorded != null) info = String.format("Aufnahme: %.1f s", recorded.length / (float) recSr)
+                + (Audio.renderedKey >= 0 && playingInfo != null ? "  -  " + playingInfo : "");
+        else info = "Noch keine Aufnahme.";
+        if (!info.equals(recInfo.getText())) recInfo.setText(info);
+    }
+
+    boolean playingWet = false;
+    String playingInfo = null;
+
+    void playRecording(boolean wet) {
+        if (playing) {
+            boolean same = playingWet == wet;
+            playing = false;
+            if (same) { updateRecUi(); return; }
+            try { Thread.sleep(80); } catch (InterruptedException ignored) { }
+        }
+        float[] raw = recorded;
+        if (raw == null) return;
+        Settings snap = settings.copy();
+        Mixer.Info dev = monInfo();
+        int sr = recSr;
+        playing = true;
+        playingWet = wet;
+        updateRecUi();
+        status.setText(wet ? "Berechne Autotune ..." : "Spiele Original ...");
+        new Thread(() -> {
+            String err = null;
+            SourceDataLine line = null;
+            try {
+                float[] y = wet ? Audio.render(sr, snap, raw) : raw;
+                y = Audio.normalize(y);
+                if (wet && Audio.renderedKey >= 0) playingInfo = "Tonart erkannt: " + keyName(Audio.renderedKey, Audio.renderedScale);
+                final String msg = wet ? "Spiele mit Autotune" + (playingInfo != null && Audio.renderedKey >= 0 ? " (" + playingInfo + ")" : "") + " ..." : "Spiele Original ...";
+                SwingUtilities.invokeLater(() -> status.setText(msg));
+                AudioFormat fmt = new AudioFormat(sr, 16, 1, true, false);
+                line = dev != null ? Audio.openLine(dev, SourceDataLine.class, sr, 8192) : AudioSystem.getSourceDataLine(fmt);
+                if (dev == null) line.open(fmt, 8192 * 2);
+                line.start();
+                int ch = line.getFormat().getChannels();
+                byte[] b = new byte[BLOCK * ch * 2];
+                float[] blk = new float[BLOCK];
+                for (int i = 0; i < y.length && playing; i += BLOCK) {
+                    Arrays.fill(blk, 0f);
+                    System.arraycopy(y, i, blk, 0, Math.min(BLOCK, y.length - i));
+                    Audio.pack(blk, b, ch);
+                    line.write(b, 0, b.length);
+                }
+                if (playing) line.drain();
+            } catch (Exception ex) {
+                err = ex.getMessage();
+            } finally {
+                if (line != null) { try { line.stop(); line.close(); } catch (Exception ignored) { } }
+            }
+            final String e2 = err;
+            SwingUtilities.invokeLater(() -> {
+                if (playingWet == wet) playing = false;
+                if (e2 != null) status.setText("<html><font color='#f87171'>Abspielen fehlgeschlagen:</font> " + e2 + "</html>");
+                else status.setText("Fertig. Vorlage wechseln und nochmal \"Mit Autotune\" druecken zum Vergleichen.");
+                updateRecUi();
+            });
+        }, "probe-wiedergabe").start();
+    }
+
+    void saveWav() {
+        float[] raw = recorded;
+        if (raw == null) return;
+        JFileChooser fc = new JFileChooser();
+        File desk = new File(System.getProperty("user.home"), "Desktop");
+        fc.setSelectedFile(new File(desk.isDirectory() ? desk : new File(System.getProperty("user.home")), "autotune-aufnahme.wav"));
+        if (fc.showSaveDialog(frame) != JFileChooser.APPROVE_OPTION) return;
+        File f = fc.getSelectedFile();
+        if (!f.getName().toLowerCase().endsWith(".wav")) f = new File(f.getParentFile(), f.getName() + ".wav");
+        try {
+            writeWav(f, Audio.normalize(Audio.render(recSr, settings.copy(), raw)), recSr);
+            status.setText("Gespeichert: " + f.getName());
+        } catch (Exception ex) {
+            status.setText("<html><font color='#f87171'>Speichern fehlgeschlagen:</font> " + ex.getMessage() + "</html>");
+        }
+    }
+
+    static void writeWav(File f, float[] y, int sr) throws IOException {
+        byte[] b = new byte[y.length * 2];
+        for (int i = 0; i < y.length; i++) {
+            int v = Math.round(Math.max(-1f, Math.min(1f, y[i])) * 32767f);
+            b[2 * i] = (byte) v;
+            b[2 * i + 1] = (byte) (v >> 8);
+        }
+        AudioFormat fmt = new AudioFormat(sr, 16, 1, true, false);
+        try (AudioInputStream ais = new AudioInputStream(new ByteArrayInputStream(b), fmt, y.length)) {
+            AudioSystem.write(ais, AudioFileFormat.Type.WAVE, f);
+        }
+    }
+
     void toggleKeyDetect() {
         if (keyListening) { finishKey(); return; }
+        if (autoKeyCheck != null && autoKeyCheck.isSelected()) {
+            autoKeyCheck.setSelected(false);
+            settings.autoKey = false;
+            updateKeyUi();
+        }
         Arrays.fill(settings.pcHist, 0f);
         settings.collecting = true;
         keyListening = true;
@@ -1771,6 +2181,7 @@ public class AutotuneMic {
     }
 
     void pushAll() {
+        if (autoKeyCheck != null) settings.autoKey = autoKeyCheck.isSelected();
         settings.key = keyBox.getSelectedIndex();
         settings.scale = scaleBox.getSelectedIndex();
         settings.retuneMs = retune.get();
@@ -1808,7 +2219,8 @@ public class AutotuneMic {
         return (p.key < 0 || p.key == keyBox.getSelectedIndex()) && (p.scale < 0 || p.scale == scaleBox.getSelectedIndex()) && p.retune == retune.get()
                 && p.formant == formS.get() && p.harm == harmBox.getSelectedIndex() && p.harmLvl == harmLvlS.get()
                 && p.strength == strength.get() && p.offset == offset.get() && p.mix == mix.get() && p.soft == soft.get()
-                && p.rev == revS.get() && p.echo == echoS.get() && p.dbl == dblS.get() && p.air == airS.get() && p.comp == compS.get();
+                && p.rev == revS.get() && p.echo == echoS.get() && p.dbl == dblS.get() && p.air == airS.get() && p.comp == compS.get()
+                && (p.mode < 0 || p.mode == settings.mode);
     }
 
     void applyPreset(Preset p) {
@@ -1829,6 +2241,7 @@ public class AutotuneMic {
         dblS.set(p.dbl);
         airS.set(p.air);
         compS.set(p.comp);
+        if (p.mode >= 0) setModeUi(p.mode);
         loading = false;
         pushAll();
         saveProps();
@@ -1865,7 +2278,7 @@ public class AutotuneMic {
         Preset p = new Preset(n, keyBox.getSelectedIndex(), scaleBox.getSelectedIndex(), retune.get(),
                 strength.get(), offset.get(), mix.get(), soft.get(), false)
                 .fx(revS.get(), echoS.get(), dblS.get(), airS.get(), compS.get())
-                .voice(formS.get(), harmBox.getSelectedIndex(), harmLvlS.get());
+                .voice(formS.get(), harmBox.getSelectedIndex(), harmLvlS.get()).mode(settings.mode);
         props.setProperty("custom." + n, p.encode());
         reloadPresetBox(n);
         saveProps();
@@ -1916,6 +2329,7 @@ public class AutotuneMic {
         props.setProperty("formant", "" + formS.get());
         props.setProperty("harm", "" + harmBox.getSelectedIndex());
         props.setProperty("harmLvl", "" + harmLvlS.get());
+        if (autoKeyCheck != null) props.setProperty("autoKey", "" + autoKeyCheck.isSelected());
         Preset p = (Preset) presetBox.getSelectedItem();
         if (p != null) props.setProperty("preset", p.name); else props.remove("preset");
         if (inBox.getSelectedItem() != null) props.setProperty("dev.in", (String) inBox.getSelectedItem());
@@ -2229,6 +2643,7 @@ public class AutotuneMic {
         // Melodic-Rap-Preset mit allen Effekten: Ton stimmt trotzdem, Hall klingt nach, nichts uebersteuert
         {
             Preset p = builtinPresets().get(0);
+            s.mode = Math.max(0, p.mode);
             s.retuneMs = p.retune; s.strength = p.strength / 100f; s.soft = p.soft / 100f;
             s.rev = p.rev / 100f; s.echo = p.echo / 100f; s.dbl = p.dbl / 100f; s.air = p.air / 100f; s.comp = p.comp / 100f;
             double[] f = new double[len];
@@ -2255,7 +2670,7 @@ public class AutotuneMic {
             System.out.printf("%-34s -> %.1f Hz (%+.1f Cent), Nachhall %.3f, Spitze %.2f  %s%n",
                     p.name + " (alle Effekte)", outF, cents, tail, peak, pass ? "OK" : "FEHLER");
             s.rev = s.echo = s.dbl = s.air = s.comp = 0;
-            s.retuneMs = 0; s.strength = 1; s.soft = 0.5f; s.gateDb = -50;
+            s.retuneMs = 0; s.strength = 1; s.soft = 0.5f; s.gateDb = -50; s.mode = 0;
         }
 
         // Jede Vorlage einmal durchspielen: kein Uebersteuern, keine Stille, keine kaputten Werte
@@ -2269,8 +2684,8 @@ public class AutotuneMic {
                 t.key = 0; t.scale = p.scale >= 0 ? p.scale : 0;
                 t.retuneMs = p.retune; t.strength = p.strength / 100f; t.soft = p.soft / 100f; t.offset = p.offset; t.mix = p.mix / 100f;
                 t.rev = p.rev / 100f; t.echo = p.echo / 100f; t.dbl = p.dbl / 100f; t.air = p.air / 100f; t.comp = p.comp / 100f;
-                t.formant = p.formant / 100f; t.harm = p.harm; t.harmLvl = p.harmLvl / 100f;
-                t.outGain = 1.7f; // wie bei dir eingestellt
+                t.formant = p.formant / 100f; t.harm = p.harm; t.harmLvl = p.harmLvl / 100f; t.mode = Math.max(0, p.mode);
+                t.outGain = 1.7f; // hoch eingestellter Ausgang
                 Engine e = new Engine(sr, t);
                 float[] y = run(e, x);
                 double peak = 0, rms = 0;
@@ -2290,6 +2705,111 @@ public class AutotuneMic {
             ok &= bad == 0;
             System.out.printf("%-34s -> %d Vorlagen, %d mit Problemen  %s%n", "Alle Vorlagen (Ausgang 170 %)",
                     builtinPresets().size(), bad, bad == 0 ? "OK" : "FEHLER");
+        }
+
+        // Echte Stimmen sind rauschig/hauchig: Tonerkennung darf mitten im Ton nicht aussetzen
+        {
+            s.mode = 1;
+            double[] f = new double[len];
+            Arrays.fill(f, 452);
+            float[] x = voice(sr, f, len);
+            Random rnd = new Random(7);
+            for (int i = 0; i < len; i++) x[i] += (float) (rnd.nextGaussian() * 0.06); // ca. 12 dB Rauschabstand
+            Engine e = new Engine(sr, s);
+            float[] y = new float[len];
+            float[] blk = new float[BLOCK];
+            int blocks = 0, unv = 0;
+            for (int i = 0; i + BLOCK <= len; i += BLOCK) {
+                System.arraycopy(x, i, blk, 0, BLOCK);
+                e.process(blk, BLOCK);
+                System.arraycopy(blk, 0, y, i, BLOCK);
+                if (i > sr / 4) { blocks++; if (!e.curVoiced) unv++; }
+            }
+            double worst = 0;
+            for (int p = len / 3; p + 4096 <= len; p += sr / 8) {
+                float of = measure(e, y, p, 4096);
+                worst = Math.max(worst, of > 0 ? Math.abs(1200 * Math.log(of / 440.0) / Math.log(2)) : 999);
+            }
+            boolean pass = unv * 100.0 / blocks < 3 && worst < 15;
+            ok &= pass;
+            System.out.printf("%-34s -> %.1f %% Aussetzer, schlechteste Stelle %.1f Cent  %s%n",
+                    "Rauschige Stimme (452 Hz)", unv * 100.0 / blocks, worst, pass ? "OK" : "FEHLER");
+            s.mode = 0;
+        }
+
+        // Chor passend zur Tonart: in C-Dur ueber E4 ist die Terz G4 (nicht G#4)
+        {
+            s.scale = 1; s.key = 0; s.harm = 6; s.harmLvl = 0.6f;
+            double[] f = new double[len];
+            Arrays.fill(f, 329.63);
+            Engine e = new Engine(sr, s);
+            float[] y = run(e, voice(sr, f, len));
+            double g = mag(y, len - 8192, sr, 392.0), gis = mag(y, len - 8192, sr, 415.3), main = mag(y, len - 8192, sr, 329.63);
+            boolean pass = g / main > 0.2 && g > 3 * gis;
+            ok &= pass;
+            System.out.printf("%-34s -> G4 %.2f / G#4 %.2f (relativ zum Hauptton)  %s%n",
+                    "Chor in C-Dur ueber E4", g / main, gis / main, pass ? "OK" : "FEHLER");
+            s.scale = 0; s.harm = 0; s.harmLvl = 0;
+        }
+
+        // Auto-Tonart live + Probe-Aufnahme: Melodie in A-Moll, schief gesungen
+        {
+            int[] notes = {69, 72, 76, 69, 67, 64, 62, 60, 59, 57, 64, 69, 72, 71, 69};
+            int noteLen = (int) (sr * 0.55), gap = sr / 10;
+            int total = notes.length * (noteLen + gap);
+            double[] f = new double[total];
+            float[] amp = new float[total];
+            for (int n = 0; n < notes.length; n++)
+                for (int i = 0; i < noteLen; i++) {
+                    int at = n * (noteLen + gap) + i;
+                    f[at] = 440 * Math.pow(2, (notes[n] - 69 + ((n * 37) % 41 - 20) / 100.0) / 12);
+                    amp[at] = 1f;
+                }
+            for (int i = 0; i < total; i++) if (f[i] == 0) f[i] = 200;
+            float[] x = voice(sr, f, total);
+            for (int i = 0; i < total; i++) x[i] *= amp[i];
+
+            Settings t = new Settings();
+            t.autoKey = true; t.mode = 1;
+            Engine e = new Engine(sr, t);
+            run(e, x);
+            boolean liveOk = t.akKey >= 0 && Engine.sameNotes(t.akKey, t.akScale, 9, 2);
+            ok &= liveOk;
+            System.out.printf("%-34s -> %s (Sicherheit %d %%)  %s%n", "Auto-Tonart live (A-Moll-Melodie)",
+                    t.akKey >= 0 ? keyName(t.akKey, t.akScale) : "nichts", t.akConf, liveOk ? "OK" : "FEHLER");
+
+            Settings u = new Settings();
+            u.autoKey = true; u.mode = 1;
+            float[] y = Audio.render(sr, u, x);
+            boolean keyOk = Audio.renderedKey >= 0 && Engine.sameNotes(Audio.renderedKey, Audio.renderedScale, 9, 2);
+            // erste Note (A4, 20 Cent zu tief gesungen) muss schon ab Beginn sauber sitzen
+            float of = measure(new Engine(sr, u), y, noteLen / 3, 4096);
+            double c = 1200 * Math.log(of / 440.0) / Math.log(2);
+            boolean pass = keyOk && Math.abs(c) < 15 && Math.abs(y.length - (x.length + sr / 2)) <= BLOCK * 2;
+            ok &= pass;
+            System.out.printf("%-34s -> Tonart %s, erste Note %+.1f Cent, Laenge %.2f s  %s%n", "Probe-Aufnahme berechnen",
+                    Audio.renderedKey >= 0 ? keyName(Audio.renderedKey, Audio.renderedScale) : "-", c, y.length / (double) sr, pass ? "OK" : "FEHLER");
+        }
+
+        // De-Esser: scharfe S-Laute werden leiser, der Gesang nicht
+        {
+            Settings t = new Settings();
+            t.comp = 0.5f; t.air = 0.5f;
+            Fx fx = new Fx(sr, t);
+            Random rnd = new Random(3);
+            Biquad hp = new Biquad();
+            hp.highpass(sr, 6000, 0.707);
+            double inS = 0, outS = 0;
+            for (int i = 0; i < sr / 2; i++) {
+                float v = (float) (0.25 * Math.sin(2 * Math.PI * 220 * i / sr));
+                float sib = i > sr / 4 ? hp.process((float) (rnd.nextGaussian() * 0.3)) : 0f;
+                float o = fx.process(v + sib);
+                if (i > sr / 4 + sr / 20) { inS += sib * sib; outS += o * o; }
+            }
+            double ratioDb = 10 * Math.log10(outS / inS);
+            boolean pass = ratioDb < 0;
+            ok &= pass;
+            System.out.printf("%-34s -> S-Laute/Gesang-Mix %+.1f dB gegenueber Eingang  %s%n", "De-Esser", ratioDb, pass ? "OK" : "FEHLER");
         }
 
         // Geschwindigkeit
