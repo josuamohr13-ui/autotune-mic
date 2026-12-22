@@ -18,10 +18,11 @@ Alles Weitere steht in `ANLEITUNG.txt`.
 
 ## Funktionen
 
-- Normal- und Ultra-Modus, 31 Vorlagen (Song-Sound, Pop-Cover, Gesang, Rap, tiefe/hohe Stimme, Engelsgesang, Chor, Spass-Stimmen)
+- Drei Modi: Normal, Ultra (perfekt und natuerlich) und Hard-Tune (der klassische harte Live-Autotune-Effekt)
+- 37 Vorlagen (Song-Sound, Pop-Cover, Perfekte Harmonie, Voller Chor, Live-Autotune Show, Gesang, Rap, tiefe/hohe Stimme, Spass-Stimmen)
 - Auto-Tonart: erkennt die Tonart beim Singen selbst
 - Probe-Aufnahme: aufnehmen, mit/ohne Autotune anhoeren, als WAV speichern
-- Chorstimmen passend zur Tonart
+- Harmonie-Stacks mit bis zu 4 Stimmen, passend zur Tonart, jede wie ein eigener Saenger
 - Studio-Effekte (Hall, Echo, Doppelung, Glanz, Kompressor), Klangfarbe, Harmonie/Chor
 - Test-Knopf und Mithoeren ueber Kopfhoerer
 

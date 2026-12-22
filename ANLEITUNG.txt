@@ -94,6 +94,12 @@ REGLER
   Mix              fuer den glattesten Klang auf 100 % lassen
   Mithoeren        wie laut du dich selbst hoerst
 
+MODUS (oben im Fenster)
+  Normal       Autotune hoerbar, aber nicht uebertrieben - alles mit den Reglern einstellbar.
+  ULTRA        jeder gehaltene Ton sitzt praktisch perfekt, Uebergaenge bleiben weich.
+  HARD-TUNE    der klassische Live-Autotune-Sound: jeder Ton springt SOFORT auf den
+               naechsten, auch beim Gleiten - das typische Autotune-"Zittern".
+
 SO KLINGT ES WIE IN DEN AUTOTUNE-VIDEOS
   1. Vorlage "[Song] Song-Sound (wie im Video)" + ULTRA + Haken "Auto-Tonart" (ist Standard).
   2. "Aufnehmen" druecken (Test/Mithoeren dabei AUS), 10-30 Sekunden singen, nochmal druecken.
@@ -134,13 +140,19 @@ STIMME & CHOR
                     (aendert nicht die Tonhoehe - zusammen mit "Tonhoehe" klingt es echt)
   Harmonie / Chor   zusaetzliche Stimmen, die mit deinem (gestimmten) Ton mitsingen:
                     Oktave hoch, Quinte, Oktave + Quinte (Engel), Oktave tief, Chor,
-                    Dur- oder Moll-Akkord. Mit eingestellter Tonart singen Terz und
-                    Quinte passend zur Tonleiter (wie ein echter Chor, nicht schief).
+                    Dur-/Moll-Akkord, Perfekte Harmonie (Terz + Quinte + Oktave tief),
+                    Terz hoch + tief, Voller Chor (4 Stimmen), Gospel, Duett (Terz).
+                    Mit eingestellter Tonart (oder Auto-Tonart) singen Terzen und Quinten
+                    passend zur Tonleiter - wie ein echter Chor, nicht schief.
+                    Jede Chorstimme klingt wie ein eigener Saenger (leicht anderes Timing,
+                    andere Klangfarbe, minimal verstimmt) - dadurch klingt es nach
+                    echtem Harmonie-Gesang statt nach kopierter Roboterstimme.
   Harmonie-Lautst.  wie laut die Chorstimmen sind
 
-VORLAGEN (31 Stueck, die Tonart bleibt immer die, die du eingestellt hast)
+VORLAGEN (37 Stueck, die Tonart bleibt immer die, die du eingestellt hast)
   [Song]    Song-Sound (wie im Video, Standard), Pop-Cover (glasklar), Pop-Cover mit Chor,
-            Emotional (viel Hall), Autotune hart (Effekt)
+            Perfekte Harmonie, Voller Chor (4 Stimmen), Gospel-Harmonie, Duett (Terz drueber),
+            Live-Autotune Show (hart), Hard-Tune pur, Emotional (viel Hall), Autotune hart (Effekt)
   [Gesang]  Studio-Gesang (sauber), Pop-Star, R&B Smooth, Ballade / Emotional,
             Indie / Sanft, Engelsgesang, Himmlischer Chor, Harmonie (Dur), Harmonie (Moll)
   [Rap]     Melodic Rap, Cloud Rap (verhallt), Trap (hart), Afro / Dancehall, T-Pain

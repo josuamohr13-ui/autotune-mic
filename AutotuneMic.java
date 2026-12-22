@@ -42,8 +42,13 @@ public class AutotuneMic {
     // Harmonie-/Chorstimmen: Intervalle in Halbtoenen zur (gestimmten) Hauptstimme
     static final String[] HARM_NAMES = {
             "Aus", "Oktave hoch", "Quinte hoch", "Oktave + Quinte (Engel)", "Oktave tief",
-            "Chor (Oktave hoch + tief)", "Dur-Akkord (Terz + Quinte)", "Moll-Akkord (Terz + Quinte)"};
-    static final int[][] HARM = {{}, {12}, {7}, {12, 7}, {-12}, {12, -12}, {4, 7}, {3, 7}};
+            "Chor (Oktave hoch + tief)", "Dur-Akkord (Terz + Quinte)", "Moll-Akkord (Terz + Quinte)",
+            "Perfekte Harmonie (Terz + Quinte + Oktave tief)", "Terz hoch + Terz tief", "Voller Chor (4 Stimmen)",
+            "Gospel (Terz + Quinte + Oktave hoch)", "Terz hoch (Duett)"};
+    // Terzen (3/4, -3/-4) und Quinten (7, -5) werden bei eingestellter Tonart in der Tonleiter gezaehlt
+    static final int[][] HARM = {{}, {12}, {7}, {12, 7}, {-12}, {12, -12}, {4, 7}, {3, 7},
+            {4, 7, -12}, {4, -3}, {4, 7, 12, -12}, {4, 7, 12}, {4}};
+    static final int MAXH = 4;
 
     static String noteName(int midi) {
         return NOTES[((midi % 12) + 12) % 12] + (Math.floorDiv(midi, 12) - 1);
@@ -181,6 +186,12 @@ public class AutotuneMic {
         l.add(Preset.of("Song",   "Song-Sound (wie im Video)",      5, 100, 35,  0).fx(30, 16, 26, 55, 60).mode(1));
         l.add(Preset.of("Song",   "Pop-Cover (glasklar)",           8, 100, 40,  0).fx(26, 12, 20, 60, 60).mode(1));
         l.add(Preset.of("Song",   "Pop-Cover mit Chor",             8, 100, 40,  0).fx(36, 16, 30, 55, 60).voice(100, 6, 22).mode(1));
+        l.add(Preset.of("Song",   "Perfekte Harmonie",              6, 100, 40,  0).fx(38, 14, 28, 55, 60).voice(100,  8, 38).mode(1));
+        l.add(Preset.of("Song",   "Voller Chor (4 Stimmen)",        6, 100, 40,  0).fx(45, 16, 30, 55, 60).voice(100, 10, 40).mode(1));
+        l.add(Preset.of("Song",   "Gospel-Harmonie",                6, 100, 40,  0).fx(45, 14, 28, 55, 60).voice(100, 11, 38).mode(1));
+        l.add(Preset.of("Song",   "Duett (Terz drueber)",           6, 100, 40,  0).fx(32, 12, 22, 55, 60).voice(100, 12, 42).mode(1));
+        l.add(Preset.of("Song",   "Live-Autotune Show (hart)",      0, 100,  0,  0).fx(24, 14, 18, 55, 65).voice(100, 12, 30).mode(2));
+        l.add(Preset.of("Song",   "Hard-Tune pur",                  0, 100,  0,  0).fx(20, 10, 14, 55, 65).mode(2));
         l.add(Preset.of("Song",   "Emotional (viel Hall)",         12, 100, 45,  0).fx(55, 26, 24, 50, 55).mode(1));
         l.add(Preset.of("Song",   "Autotune hart (Effekt)",         0, 100, 10,  0).fx(24, 18, 20, 55, 65).mode(0));
         // --- Gesang: schoen, sauber, wie im Studio
@@ -261,8 +272,19 @@ public class AutotuneMic {
         final float[] markPf = new float[MN];       // exakte Periode (fuer den Abstand -> genaue Tonhoehe)
         final float[] markRatio = new float[MN];    // gewuenschtes Tonhoehen-Verhaeltnis
         final boolean[] markVoiced = new boolean[MN];
-        final float[][] markHarm = new float[2][MN];  // Harmonie-Intervall (Halbtoene) pro Marke, passend zur Tonart
-        float[] curHarm = {0f, 0f};
+        final float[][] markHarm = new float[MAXH][MN];  // Harmonie-Intervall (Halbtoene) pro Marke, passend zur Tonart
+        final float[] curHarm = new float[MAXH];
+        // Jede Chorstimme klingt wie ein eigener Saenger: leicht andere Stimmung, Klangfarbe, Timing und Schwankung
+        static final float[] H_DETUNE = {6f, -7f, 4f, -5f};         // Cent
+        static final float[] H_WOBBLE_HZ = {0.31f, 0.43f, 0.37f, 0.27f};
+        static final float[] H_FORMANT = {1.03f, 0.97f, 1.015f, 0.95f};
+        static final float[] H_DELAY_MS = {17f, 26f, 12f, 31f};
+        static final int HDN = 4096, HDM = HDN - 1;
+        final float[][] hDelay = new float[MAXH][HDN];
+        final int[] hDelaySamp = new int[MAXH];
+        float hGain = 0.7f;
+        final float[] hComp = {1f, 1f, 1f, 1f};
+        int hdw = 0;
         long markCount = 0;
 
         // Stimmhaft-Halten: kurze Aussetzer der Tonerkennung mitten im Ton ueberbruecken
@@ -289,7 +311,7 @@ public class AutotuneMic {
         }
 
         final Voice main;
-        final Voice[] harm = new Voice[2];
+        final Voice[] harm = new Voice[MAXH];
 
         Engine(int sr, Settings s) {
             this.sr = sr;
@@ -303,8 +325,10 @@ public class AutotuneMic {
             N = 4L * RN;                                 // Start mit "Stille-Vorgeschichte"
             addMark(N - markMargin - pUnv, pUnv, 1f, false);
             main = new Voice();
-            harm[0] = new Voice();
-            harm[1] = new Voice();
+            for (int h = 0; h < MAXH; h++) {
+                harm[h] = new Voice();
+                hDelaySamp[h] = Math.min(HDN - 1, Math.round(H_DELAY_MS[h] * sr / 1000f));
+            }
         }
 
         void addMark(long pos, int p, float r, boolean voiced) {
@@ -314,8 +338,7 @@ public class AutotuneMic {
             markPf[k] = curVoiced && p == curPeriod ? curPeriodF : p;
             markRatio[k] = r;
             markVoiced[k] = voiced;
-            markHarm[0][k] = curHarm[0];
-            markHarm[1][k] = curHarm[1];
+            for (int h = 0; h < MAXH; h++) markHarm[h][k] = curHarm[h];
             markCount++;
         }
 
@@ -332,12 +355,16 @@ public class AutotuneMic {
                 int p = markP[k];
                 if (t - p > outEnd - 1) break;
                 boolean vo = markVoiced[k];
-                double ratioMul = harmIdx < 0 ? 1.0 : Math.pow(2, markHarm[harmIdx][k] / 12.0);
+                double ratioMul = 1.0;
+                if (harmIdx >= 0) {
+                    double wob = 5.0 * Math.sin(2 * Math.PI * H_WOBBLE_HZ[harmIdx] * markPos[k] / sr + harmIdx * 1.7);
+                    ratioMul = Math.pow(2, markHarm[harmIdx][k] / 12.0 + (H_DETUNE[harmIdx] + wob) / 1200.0);
+                }
                 double r = markRatio[k] * (vo ? ratioMul : 1.0);
                 r = Math.max(0.4, Math.min(2.6, r));
                 if (!onlyVoiced || vo) {
                     long mpos = markPos[k];
-                    double ff = vo ? formant : 1.0;
+                    double ff = vo ? formant * (harmIdx >= 0 ? H_FORMANT[harmIdx] * (markHarm[harmIdx][k] <= -7 ? 0.95 : 1.0) : 1.0) : 1.0;
                     float twoP = 2f * p;
                     for (int j = -p; j < p; j++) {
                         float wgt = 0.5f - 0.5f * (float) Math.cos(2 * Math.PI * (j + p) / twoP);
@@ -430,12 +457,12 @@ public class AutotuneMic {
          */
         int harmSemis(int target, int iv) {
             if (effScale == 0 || effScale == 7 || Math.abs(iv) == 12) return iv;
-            int steps = iv == 7 ? 4 : (iv == 3 || iv == 4) ? 2 : 0;
+            int steps = iv == 7 ? 4 : (iv == 3 || iv == 4) ? 2 : (iv == -3 || iv == -4) ? -2 : iv == -5 ? -3 : 0;
             if (steps == 0 || !inScale(target)) return iv;
-            int n = target, c = 0;
-            while (c < steps) {
-                n++;
-                if (n - target > 12) return iv;
+            int dir = steps > 0 ? 1 : -1, n = target, c = 0;
+            while (c < Math.abs(steps)) {
+                n += dir;
+                if (Math.abs(n - target) > 12) return iv;
                 if (inScale(n)) c++;
             }
             return n - target;
@@ -485,7 +512,10 @@ public class AutotuneMic {
         void analyse(float[] x, int n) {
             // ULTRA: Staerke, Geschwindigkeit und Weichheit werden automatisch gesetzt
             boolean ultra = s.mode == 1;
-            float soft = ultra ? 0.1f : Math.max(0f, Math.min(1f, s.soft));
+            // HARD-TUNE: der klassische Live-Autotune-Effekt - jeder Ton rastet SOFORT ein,
+            // auch beim Gleiten (Treppen statt Rutschen) -> das typische Autotune-"Zittern"
+            boolean hard = s.mode == 2;
+            float soft = ultra ? 0.1f : hard ? 0f : Math.max(0f, Math.min(1f, s.soft));
             double sum = 0;
             for (int i = 0; i < n; i++) sum += x[i] * x[i];
             float rms = (float) Math.sqrt(sum / n);
@@ -522,11 +552,11 @@ public class AutotuneMic {
                     if (jumpCount >= 2) { trackMidi = midi; jumpCount = 0; }
                 } else {
                     jumpCount = 0;
-                    trackMidi += (midi - trackMidi) * (ultra ? 0.95f : 0.85f - 0.45f * soft);
+                    trackMidi += (midi - trackMidi) * (hard ? 1f : ultra ? 0.95f : 0.85f - 0.45f * soft);
                 }
 
                 int cand = nearestInScale(trackMidi);
-                float hyst = ultra ? 0.32f : 0.08f + 0.35f * soft;
+                float hyst = ultra ? 0.32f : hard ? 0.18f : 0.08f + 0.35f * soft;
                 if (curTarget >= 0 && cand != curTarget && inScale(curTarget)
                         && Math.abs(trackMidi - curTarget) < Math.abs(trackMidi - cand) + hyst
                         && Math.abs(trackMidi - curTarget) < 1.5f) {
@@ -546,7 +576,10 @@ public class AutotuneMic {
                     if (Math.abs(trackMidi - nr) < 0.4f) s.pcHist[((nr % 12) + 12) % 12] += blockSec;
                 }
 
-                if (ultra) {
+                if (hard) {
+                    desired = cand - trackMidi;
+                    tauMs = 1.5f;
+                } else if (ultra) {
                     // gehaltene Toene praktisch perfekt, Uebergaenge weich
                     desired = (cand - trackMidi) * (gliding ? 0.6f : 1f);
                     tauMs = gliding ? 35f : 7f;
@@ -559,7 +592,7 @@ public class AutotuneMic {
                 lastDesired = desired;
                 unvoiced = 0;
                 int[] hiv = HARM[Math.max(0, Math.min(HARM.length - 1, s.harm))];
-                for (int h = 0; h < 2; h++) curHarm[h] = h < hiv.length ? harmSemis(cand, hiv[h]) : 0;
+                for (int h = 0; h < MAXH; h++) curHarm[h] = h < hiv.length ? harmSemis(cand, hiv[h]) : 0;
 
                 // Periode fuer die Marken: aus der geglaetteten Tonhoehe (robust gegen Oktavfehler)
                 float tf = (float) (440 * Math.pow(2, (trackMidi - 69) / 12.0));
@@ -637,7 +670,14 @@ public class AutotuneMic {
             synth(main, outEnd, -1, formant, false);
             int[] iv = HARM[Math.max(0, Math.min(HARM.length - 1, s.harm))];
             float hl = s.bypass ? 0f : s.harmLvl;
-            for (int h = 0; h < 2; h++) {
+            int nv = Math.min(MAXH, iv.length);
+            hGain = 0.7f * (float) Math.sqrt(2.0 / Math.max(2, nv));   // mehr Stimmen = jede etwas leiser
+            // Grosse Spruenge (Quinte, Oktave tief) kommen bei PSOLA etwas duenner raus -> etwas lauter, damit der Stack ausgewogen klingt
+            for (int h = 0; h < MAXH; h++) {
+                float hs = curHarm[h];
+                hComp[h] = hs <= -11.5f ? 1.7f : Math.abs(hs) >= 5f && Math.abs(hs) <= 8f ? 1.45f : 1f;
+            }
+            for (int h = 0; h < MAXH; h++) {
                 if (h < iv.length && hl > 0.001f) synth(harm[h], outEnd, h, formant, true);
                 else harm[h].ts = Math.max(harm[h].ts, main.ts); // mitlaufen lassen, damit sie sofort einsetzen kann
             }
@@ -658,8 +698,14 @@ public class AutotuneMic {
             for (int i = 0; i < n; i++) {
                 int o = (int) ((start + i) & RM);
                 float wet = take(main, o);
-                float hsum = take(harm[0], o) + take(harm[1], o);
-                wet += hsum * hl * 0.7f;
+                float hsum = 0f;
+                for (int h = 0; h < MAXH; h++) {
+                    float hv = take(harm[h], o) * hComp[h];
+                    hDelay[h][hdw] = hv;
+                    hsum += hDelay[h][(hdw - hDelaySamp[h]) & HDM];
+                }
+                hdw = (hdw + 1) & HDM;
+                wet += hsum * hl * hGain;
                 float dry = inR[o];   // gleicher Zeitpunkt wie das Autotune-Signal
                 float ad = Math.abs(dry);
                 envF += (ad - envF) * (ad > envF ? eA : eR);
@@ -1177,7 +1223,7 @@ public class AutotuneMic {
     SliderRow revS, echoS, dblS, airS, compS, formS, harmLvlS;
     JComboBox<String> harmBox;
     PitchView pitchView;
-    JToggleButton normalBtn, ultraBtn;
+    JToggleButton normalBtn, ultraBtn, hardBtn;
     JLabel modeInfo;
     JButton keyBtn, checkBtn;
     JCheckBox autoCheck, autoKeyCheck;
@@ -1470,7 +1516,8 @@ public class AutotuneMic {
         GridBagConstraints mc = gbc();
         normalBtn = new JToggleButton("Normal");
         ultraBtn = new JToggleButton("★ ULTRA");
-        for (JToggleButton b : List.of(normalBtn, ultraBtn)) {
+        hardBtn = new JToggleButton("⚡ HARD-TUNE");
+        for (JToggleButton b : List.of(normalBtn, ultraBtn, hardBtn)) {
             b.setFont(new Font("Segoe UI Symbol", Font.BOLD, 15));
             b.setPreferredSize(new Dimension(150, 38));
         }
@@ -1479,12 +1526,16 @@ public class AutotuneMic {
         ButtonGroup bg = new ButtonGroup();
         bg.add(normalBtn);
         bg.add(ultraBtn);
+        bg.add(hardBtn);
+        hardBtn.setToolTipText("Der typische Live-Autotune-Sound: jeder Ton rastet sofort ein, auch beim Gleiten");
+        hardBtn.addActionListener(e -> setMode(2));
         normalBtn.addActionListener(e -> setMode(0));
         ultraBtn.addActionListener(e -> setMode(1));
         JPanel mb = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         mb.setOpaque(false);
         mb.add(normalBtn);
         mb.add(ultraBtn);
+        mb.add(hardBtn);
         modeInfo = new JLabel(" ");
         modeInfo.setForeground(new Color(180, 180, 200));
         mc.gridx = 0; mc.weightx = 0; md.add(mb, mc);
@@ -2169,15 +2220,18 @@ public class AutotuneMic {
 
     void setModeUi(int m) {
         settings.mode = m;
-        boolean ultra = m == 1;
-        normalBtn.setSelected(!ultra);
-        ultraBtn.setSelected(ultra);
-        retune.setEnabled(!ultra);
-        soft.setEnabled(!ultra);
-        strength.setEnabled(!ultra);
-        modeInfo.setText(ultra
-                ? "<html><div style='width:330px'><b>ULTRA:</b> jeder gehaltene Ton sitzt praktisch perfekt. Staerke, Geschwindigkeit und Weichheit regelt das Programm selbst.</html>"
-                : "<html><div style='width:330px'><b>Normal:</b> Autotune hoerbar, aber nicht uebertrieben. Mit den Reglern feinjustierbar.</html>");
+        boolean auto = m == 1 || m == 2;
+        normalBtn.setSelected(m == 0);
+        ultraBtn.setSelected(m == 1);
+        hardBtn.setSelected(m == 2);
+        retune.setEnabled(!auto);
+        soft.setEnabled(!auto);
+        strength.setEnabled(!auto);
+        modeInfo.setText(m == 2
+                ? "<html><div style='width:240px'><b>HARD-TUNE:</b> der klassische Live-Autotune-Sound - jeder Ton springt sofort perfekt auf den naechsten.</html>"
+                : m == 1
+                ? "<html><div style='width:240px'><b>ULTRA:</b> jeder gehaltene Ton sitzt praktisch perfekt, Uebergaenge bleiben natuerlich.</html>"
+                : "<html><div style='width:240px'><b>Normal:</b> Autotune hoerbar, aber nicht uebertrieben. Mit den Reglern feinjustierbar.</html>");
     }
 
     void pushAll() {
@@ -2381,6 +2435,13 @@ public class AutotuneMic {
         return Math.sqrt(re * re + im * im);
     }
 
+    /** Staerkster Wert im Bereich +-20 Cent (Chorstimmen sind absichtlich leicht verstimmt, wie echte Saenger). */
+    static double magBand(float[] x, int from, int sr, double freq) {
+        double best = 0;
+        for (int c = -20; c <= 20; c += 4) best = Math.max(best, mag(x, from, sr, freq * Math.pow(2, c / 1200.0)));
+        return best;
+    }
+
     static double centroid(float[] x, int from, int sr) {
         int n = 8192;
         double num = 0, den = 0;
@@ -2502,6 +2563,36 @@ public class AutotuneMic {
             }
             Engine e = new Engine(sr, s);
             ok &= check("ULTRA: Gleiten C4 -> D4 (+25 ct)", e, run(e, voice(sr, f, len)), 293.66);
+        }
+        // HARD-TUNE: langsames Gleiten C4 -> D4 wird zu Treppenstufen (immer auf einem Halbton)
+        {
+            s.mode = 2;
+            double[] f = new double[len];
+            for (int i = 0; i < len; i++) {
+                double t = (double) i / sr;
+                double semi = t < 0.5 ? 0 : t < 0.9 ? 3 * (t - 0.5) / 0.4 : 3;
+                f[i] = 261.63 * Math.pow(2, semi / 12);
+            }
+            float[] x = voice(sr, f, len);
+            int ultraBetween = 0;
+            for (int mode : new int[]{1, 2}) {
+                s.mode = mode;
+                Engine e = new Engine(sr, s);
+                float[] y = run(e, x);
+                int between = 0, cnt = 0;
+                for (int p = (int) (0.5 * sr) + e.latency; p + 1536 <= (int) (0.9 * sr) + e.latency; p += 240) {
+                    float of = measure(e, y, p, 1536);
+                    if (of <= 0) continue;
+                    double m = 69 + 12 * Math.log(of / 440.0) / Math.log(2);
+                    cnt++;
+                    if (Math.abs(m - Math.round(m)) > 0.2) between++;
+                }
+                if (mode == 1) ultraBetween = between * 100 / Math.max(1, cnt);
+                boolean pass = mode == 2 ? between * 100 / Math.max(1, cnt) < ultraBetween : true;
+                ok &= pass;
+                System.out.printf("%-34s -> %d von %d Messpunkten zwischen zwei Toenen  %s%n",
+                        (mode == 2 ? "HARD-TUNE" : "ULTRA") + ": schnelles Gleiten C4 -> D#4", between, cnt, mode == 2 ? (pass ? "OK" : "FEHLER") : "(zum Vergleich)");
+            }
         }
         s.mode = 0; s.retuneMs = 0; s.strength = 1; s.soft = 0.5f;
 
@@ -2789,6 +2880,32 @@ public class AutotuneMic {
             ok &= pass;
             System.out.printf("%-34s -> Tonart %s, erste Note %+.1f Cent, Laenge %.2f s  %s%n", "Probe-Aufnahme berechnen",
                     Audio.renderedKey >= 0 ? keyName(Audio.renderedKey, Audio.renderedScale) : "-", c, y.length / (double) sr, pass ? "OK" : "FEHLER");
+        }
+
+        // Perfekte Harmonie in C-Dur ueber E4: Terz G4, Quinte H4, Oktave tief E3 - alle passend zur Tonart
+        {
+            s.scale = 1; s.key = 0; s.harm = 8; s.harmLvl = 0.4f; s.mode = 1;
+            double[] f = new double[len];
+            Arrays.fill(f, 329.63);
+            Engine e = new Engine(sr, s);
+            float[] y = run(e, voice(sr, f, len));
+            int at = len - 8192;
+            double main = magBand(y, at, sr, 329.63), g = magBand(y, at, sr, 392.0), h = magBand(y, at, sr, 493.88), lo = magBand(y, at, sr, 164.81);
+            double gis = magBand(y, at, sr, 415.3), peak = 0;
+            for (int i = len / 2; i < len; i++) peak = Math.max(peak, Math.abs(y[i]));
+            boolean pass = g / main > 0.15 && h / main > 0.1 && lo / main > 0.08 && gis < g / 3 && peak < 0.99;
+            ok &= pass;
+            System.out.printf("%-34s -> Terz %.2f, Quinte %.2f, Oktave tief %.2f (G#: %.2f), Spitze %.2f  %s%n",
+                    "Perfekte Harmonie (C-Dur, E4)", g / main, h / main, lo / main, gis / main, peak, pass ? "OK" : "FEHLER");
+            // Terz drunter in C-Dur unter E4 = C4
+            s.harm = 9;
+            Engine e2 = new Engine(sr, s);
+            float[] y2 = run(e2, voice(sr, f, len));
+            double c4 = mag(y2, at, sr, 261.63), cis = mag(y2, at, sr, 277.18), m2 = mag(y2, at, sr, 329.63);
+            boolean pass2 = c4 / m2 > 0.15 && c4 > 3 * cis;
+            ok &= pass2;
+            System.out.printf("%-34s -> C4 %.2f / C#4 %.2f  %s%n", "Terz tief in C-Dur unter E4", c4 / m2, cis / m2, pass2 ? "OK" : "FEHLER");
+            s.scale = 0; s.harm = 0; s.harmLvl = 0; s.mode = 0;
         }
 
         // De-Esser: scharfe S-Laute werden leiser, der Gesang nicht
